@@ -1,0 +1,206 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>利润率计算器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        input[type=number] { -moz-appearance: textfield; }
+        body { -webkit-tap-highlight-color: transparent; }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <div class="container mx-auto px-4 py-6 max-w-full">
+        <!-- 标题 -->
+        <div class="text-center mb-6">
+            <h1 class="text-2xl md:text-3xl font-bold text-gray-800">利润率计算器</h1>
+            <p class="text-sm text-gray-600 mt-2">利润 > 4.5元 可报名活动</p>
+        </div>
+
+        <!-- 表格区域 -->
+        <div class="bg-white rounded-2xl shadow-lg overflow-hidden mb-6">
+            <div class="overflow-x-auto">
+                <table id="profitTable" class="w-full text-sm">
+                    <thead class="bg-indigo-600 text-white">
+                        <tr>
+                            <th class="p-3 text-left">成本</th>
+                            <th class="p-3 text-left">售价</th>
+                            <th class="p-3 text-left">利润</th>
+                            <th class="p-3 text-left">利润率</th>
+                            <th class="p-3 text-left">活动</th>
+                            <th class="p-3 text-center">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200" id="tableBody">
+                        <tr class="bg-gray-50 hover:bg-gray-100 transition">
+                            <td class="p-3"><input type="number" class="cost w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none text-base" placeholder="成本" oninput="calculateAll()"></td>
+                            <td class="p-3"><input type="number" class="price w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none text-base" placeholder="售价" oninput="calculateAll()"></td>
+                            <td class="p-3"><span class="absolute-profit font-semibold text-gray-800">0</span></td>
+                            <td class="p-3"><span class="profit font-semibold text-gray-800">0%</span></td>
+                            <td class="p-3"><span class="activity-status font-bold text-red-600">不可报名</span></td>
+                            <td class="p-3 text-center">
+                                <button onclick="removeRow(this)" class="bg-red-500 text-white w-10 h-10 rounded-full hover:bg-red-600 transition shadow-md">删除</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 实时统计栏（固定在表格下方）-->
+        <div class="bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-2xl shadow-xl p-5 mb-24">
+            <div class="grid grid-cols-3 gap-4 text-center">
+                <div>
+                    <div class="text-sm opacity-90">平均利润</div>
+                    <div id="avgProfit" class="text-2xl font-bold mt-1">¥0.00</div>
+                </div>
+                <div>
+                    <div class="text-sm opacity-90">平均利润率</div>
+                    <div id="avgRate" class="text-2xl font-bold mt-1">0.0%</div>
+                </div>
+                <div>
+                    <div class="text-sm opacity-90">可报名活动</div>
+                    <div id="canJoin" class="text-2xl font-bold mt-1">0 / <span id="totalRows">1</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部按钮 -->
+        <div class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-300 px-4 py-4 flex gap-4 justify-center shadow-2xl">
+            <button onclick="addRow()" class="flex-1 bg-gradient-to-r from-blue-500 to-indigo-600 text-white py-4 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition transform hover:scale-105">
+                添加一行
+            </button>
+            <button onclick="clearAll()" class="flex-1 bg-gradient-to-r from-gray-500 to-gray-600 text-white py-4 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition transform hover:scale-105">
+                一键清空
+            </button>
+        </div>
+
+        <div class="h-24"></div>
+    </div>
+
+    <script>
+        function addRow() {
+            const tbody = document.getElementById('tableBody');
+            const tr = document.createElement('tr');
+            tr.className = 'bg-gray-50 hover:bg-gray-100 transition';
+            tr.innerHTML = `
+                <td class="p-3"><input type="number" class="cost w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none text-base" placeholder="成本" oninput="calculateAll()"></td>
+                <td class="p-3"><input type="number" class="price w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none text-base" placeholder="售价" oninput="calculateAll()"></td>
+                <td class="p-3"><span class="absolute-profit font-semibold text-gray-800">0</span></td>
+                <td class="p-3"><span class="profit font-semibold text-gray-800">0%</span></td>
+                <td class="p-3"><span class="activity-status font-bold text-red-600">不可报名</span></td>
+                <td class="p-3 text-center">
+                    <button onclick="removeRow(this)" class="bg-red-500 text-white w-10 h-10 rounded-full hover:bg-red-600 transition shadow-md">删除</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+            calculateAll();
+        }
+
+        function removeRow(btn) {
+            if (document.querySelectorAll('#tableBody tr').length === 1) {
+                alert('至少保留一行哦！');
+                return;
+            }
+            btn.closest('tr').remove();
+            calculateAll();
+        }
+
+        function calculateAll() {
+            const rows = document.querySelectorAll('#tableBody tr');
+            let totalProfit = 0;
+            let totalRate = 0;
+            let validCount = 0;
+            let canJoinCount = 0;
+
+            rows.forEach(row => {
+                const cost = parseFloat(row.querySelector('.cost').value) || 0;
+                const price = parseFloat(row.querySelector('.price').value) || 0;
+                const profit = price - cost;
+                const rate = price > 0 ? (profit / price) * 100 : 0;
+
+                // 更新本行
+                row.querySelector('.absolute-profit').textContent = profit.toFixed(2);
+                row.querySelector('.profit').textContent = rate.toFixed(1) + '%';
+
+                const status = row.querySelector('.activity-status');
+                if (profit > 4.5) {
+                    status.textContent = '可报名';
+                    status.className = 'activity-status font-bold text-green-600';
+                    canJoinCount++;
+                } else {
+                    status.textContent = '不可报名';
+                    status.className = 'activity-status font-bold text-red-600';
+                }
+
+                if (price > 0) {
+                    totalProfit += profit;
+                    totalRate += rate;
+                    validCount++;
+                }
+            });
+
+            // 更新统计
+            const avgProfit = validCount > 0 ? totalProfit / validCount : 0;
+            const avgRate = validCount > 0 ? totalRate / validCount : 0;
+
+            document.getElementById('avgProfit').textContent = '¥' + avgProfit.toFixed(2);
+            document.getElementById('avgRate').textContent = avgRate.toFixed(1) + '%';
+            document.getElementById('canJoin').innerHTML = `${canJoinCount} / <span id="totalRows">${rows.length}</span>`;
+        }
+
+        function clearAll() {
+            document.querySelectorAll('#tableBody tr').forEach(row => {
+                row.querySelector('.cost').value = '';
+                row.querySelector('.price').value = '';
+            });
+            calculateAll();
+        }
+
+        // 页面加载完成也计算一次
+        window.onload = calculateAll;
+    </script>
+</body>
+</html>
